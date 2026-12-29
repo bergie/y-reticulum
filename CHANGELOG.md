@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-29
+
 ### Changed
 
 - Updated `@reticulum/core` and `@reticulum/node` from 0.10.0 to 0.11.0 (RNS 1.6.2 parity). Announce, path-request and link-request stamp enforcement is now on by default and link requests are always stamped — no source change was needed in y-reticulum since all stamping happens inside `@reticulum/core`, and y-reticulum's destinations now announce a required link-request stamp cost, matching upstream 1.6.2 peers on the wire
