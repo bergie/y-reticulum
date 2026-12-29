@@ -1015,6 +1015,14 @@ export class Room {
       onData: (payload, p) => this._onPeerData(payload, p),
       onClose: (p) => this._onPeerClose(p),
     });
+    // Supersede older links to the same proven identity. A dial race (both
+    // ends dialing around announce-driven discovery) leaves two live links
+    // for one peer, and the room-level synced heuristic requires every live
+    // conn to complete its y-sync exchange — the half-finished duplicate
+    // would hold the room unsynced forever. The fresh conn wins.
+    if (remoteIdentityHash != null) {
+      this._dropPeersByIdentity(remoteIdentityHash, peer);
+    }
     this.peerConns.set(peer.peerId, peer);
     this.callbacks.onPeers([peer.peerId], [], {
       [peer.peerId]: peer.remoteIdentityHash,
@@ -1030,6 +1038,9 @@ export class Room {
           const identity = /** @type {any} */ (event).detail?.identity;
           if (!identity || peer.closed) return;
           peer.remoteIdentityHash = toHex(identity.getSalt());
+          // The identity is proven only now: drop older duplicate conns for
+          // the same identity (dial race), keeping this freshly proven one.
+          this._dropPeersByIdentity(peer.remoteIdentityHash, peer);
           this.callbacks.onPeers([], [], {
             [peer.peerId]: peer.remoteIdentityHash,
           });
@@ -1087,8 +1098,23 @@ export class Room {
    * @returns {number} How many live peers were dropped.
    */
   revokePeer(remoteIdentityHash) {
+    return this._dropPeersByIdentity(remoteIdentityHash);
+  }
+
+  /**
+   * Drops every live peer link whose remote proved the given truncated
+   * identity hash (hex), except `keepPeer`. Shared by the app-facing
+   * {@link Room.revokePeer} and the dial-race dedup: a fresh connection for
+   * an already-connected identity supersedes the older link.
+   *
+   * @param {string} remoteIdentityHash Hex truncated identity hash.
+   * @param {PeerConn | null} [keepPeer] A conn to spare (the superseding one).
+   * @returns {number} How many live peers were dropped.
+   */
+  _dropPeersByIdentity(remoteIdentityHash, keepPeer = null) {
     let dropped = 0;
     for (const peer of [...this.peerConns.values()]) {
+      if (peer === keepPeer) continue;
       if (peer.remoteIdentityHash !== remoteIdentityHash) continue;
       peer.destroy();
       this._onPeerClose(peer);

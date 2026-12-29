@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Dial-race dedup: when both ends of a pair dial each other around announce-driven discovery, the room now keeps one live connection per proven remote identity instead of registering both links. The room-level synced heuristic requires every live conn to complete its y-sync exchange, so the stale duplicate previously held the room unsynced forever — applications saw the syncing state while the data had long converged. Dedup runs at registration (identity proven by the dial or the signed identify handshake) and again when a late identify proves a conn's identity. `revokePeer` now shares the underlying `_dropPeersByIdentity` helper.
+
 ## [0.6.0] - 2026-11-24
 
 ### Changed
