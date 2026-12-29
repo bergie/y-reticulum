@@ -28,11 +28,15 @@ import {
 import { TransportCore } from "@reticulum/core/src/transport/transport.js";
 import { TCPClientInterface, TCPServerInterface } from "@reticulum/node";
 import { roomDestinationName } from "../src/destination.js";
+import { cheapStampInterface } from "./loopback.js";
 
-// Skip inline stamp mining (see test/loopback.js): 0.10.0 emits announce
-// stamps by default, which takes minutes of proof-of-work per first announce.
-TransportCore.STAMP_DESTINATIONS = false;
-TransportCore.STAMP_PATH_REQUESTS = false;
+// Cheap stamps (see test/loopback.js): keep emission + enforcement at the
+// 0.11.0 production defaults, lower only the costs/values.
+TransportCore.DESTINATION_COST = 8;
+TransportCore.DESTINATION_VALUE = 8;
+TransportCore.PR_COST = 8;
+TransportCore.PR_VALUE = 8;
+TransportCore.LR_COST = 8;
 
 const ROOM_NAME = "y-reticulum-transport-smoke";
 const HOST = "127.0.0.1";
@@ -123,7 +127,7 @@ test("two peers discover each other and exchange bytes over a Link", {
       (/** @type {any} */ event) => {
         // Mark default so this leaf node can emit link/handshake packets
         // (e.g. the responder's LRPROOF) via the default-interface fallback.
-        rnsA.addInterface(event.detail, true);
+        rnsA.addInterface(cheapStampInterface(event.detail), true);
         resolve(event.detail);
       },
       { once: true },
@@ -132,7 +136,7 @@ test("two peers discover each other and exchange bytes over a Link", {
 
   const client = new TCPClientInterface({ host: HOST, port });
   await client.connect();
-  rnsB.addInterface(client, true);
+  rnsB.addInterface(cheapStampInterface(client), true);
   await spawned; // ensure the server-side interface is wired before traffic
 
   try {

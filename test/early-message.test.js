@@ -20,7 +20,7 @@ import { Identity, Reticulum } from "@reticulum/core";
 import { TCPClientInterface, TCPServerInterface } from "@reticulum/node";
 import * as Y from "yjs";
 import { ReticulumProvider } from "../src/index.js";
-import { nudgeAnnounce } from "./loopback.js";
+import { cheapStampInterface, nudgeAnnounce } from "./loopback.js";
 
 const ROOM = "y-reticulum-early-message-smoke";
 const HOST = "127.0.0.1";
@@ -50,7 +50,7 @@ async function makeLoopback() {
     server.addEventListener(
       "connection",
       (/** @type {any} */ event) => {
-        rnsA.addInterface(event.detail, true);
+        rnsA.addInterface(cheapStampInterface(event.detail), true);
         resolve();
       },
       { once: true },
@@ -58,7 +58,7 @@ async function makeLoopback() {
   });
   const client = new TCPClientInterface({ host: HOST, port });
   await client.connect();
-  rnsB.addInterface(client, true);
+  rnsB.addInterface(cheapStampInterface(client), true);
   await spawned;
   return {
     rnsA,

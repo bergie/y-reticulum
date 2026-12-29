@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Updated `@reticulum/core` and `@reticulum/node` from 0.10.0 to 0.11.0 (RNS 1.6.2 parity). Announce, path-request and link-request stamp enforcement is now on by default and link requests are always stamped — no source change was needed in y-reticulum since all stamping happens inside `@reticulum/core`, and y-reticulum's destinations now announce a required link-request stamp cost, matching upstream 1.6.2 peers on the wire
+- The test suite switched from opting out of stamp emission to a cheap-stamps configuration: production stamping defaults stay on and stamps stay real (enforcement included), only the mining targets and required costs are lowered (transport statics plus a per-interface `destinationCost`/`prCost` pin — inbound announce enforcement reads the interface property, which otherwise falls back to the 23.5 production constant)
+
 ### Fixed
 
 - Dial-race dedup: when both ends of a pair dial each other around announce-driven discovery, the room now keeps one live connection per proven remote identity instead of registering both links. The room-level synced heuristic requires every live conn to complete its y-sync exchange, so the stale duplicate previously held the room unsynced forever — applications saw the syncing state while the data had long converged. Dedup runs at registration (identity proven by the dial or the signed identify handshake) and again when a late identify proves a conn's identity. `revokePeer` now shares the underlying `_dropPeersByIdentity` helper.

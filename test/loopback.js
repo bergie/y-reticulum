@@ -9,14 +9,35 @@ import { Reticulum } from "@reticulum/core";
 import { TransportCore } from "@reticulum/core/src/transport/transport.js";
 import { TCPClientInterface, TCPServerInterface } from "@reticulum/node";
 
-// @reticulum/core 0.10.0 emits announce/path-request stamps by default
-// (RNS 1.6.1 parity), mined inline in the awaited announce() — minutes of
-// WebCrypto proof-of-work per first announce at DESTINATION_VALUE 25. The
-// `[stamps]` config can only turn knobs on, so opt out via the process-wide
-// transport statics. Stamp enforcement stays off, so stamp-less traffic is
-// still accepted on the wire.
-TransportCore.STAMP_DESTINATIONS = false;
-TransportCore.STAMP_PATH_REQUESTS = false;
+// Cheap stamps (same approach as @reticulum/core's own suite): 0.11.0 is
+// RNS 1.6.2 parity — announce/path-request/link-request stamp emission AND
+// enforcement are on by default, so disabling emission would get our
+// stamp-less traffic dropped by the peer. Instead, keep the production
+// defaults and lower only the costs/values: the stamps stay real and pass
+// enforcement (required cost ≤ achieved value), but mine instantly instead
+// of minutes of proof-of-work.
+TransportCore.DESTINATION_COST = 8;
+TransportCore.DESTINATION_VALUE = 8;
+TransportCore.PR_COST = 8;
+TransportCore.PR_VALUE = 8;
+TransportCore.LR_COST = 8;
+
+/**
+ * Pins an interface's required announce stamp cost to the cheap-stamps
+ * target. Inbound announce enforcement reads the per-interface
+ * `destinationCost` (which interfaces leave unset, falling back to the
+ * 23.5 production constant) — the transport-level statics alone don't
+ * lower what an inbound announce stamp must achieve. Path-request
+ * enforcement does read the live `TransportCore.PR_COST` static, but pin
+ * `prCost` too for symmetry.
+ * @param {import("@reticulum/node").TCPServerInterface | import("@reticulum/node").TCPClientInterface} iface
+ * @returns {typeof iface}
+ */
+export function cheapStampInterface(iface) {
+  iface.destinationCost = 8;
+  iface.prCost = 8;
+  return iface;
+}
 
 export const HOST = "127.0.0.1";
 
@@ -56,7 +77,7 @@ export async function makeLoopback() {
     server.addEventListener(
       "connection",
       (/** @type {any} */ event) => {
-        rnsA.addInterface(event.detail, true);
+        rnsA.addInterface(cheapStampInterface(event.detail), true);
         resolve();
       },
       { once: true },
@@ -64,7 +85,7 @@ export async function makeLoopback() {
   });
   const client = new TCPClientInterface({ host: HOST, port });
   await client.connect();
-  rnsB.addInterface(client, true);
+  rnsB.addInterface(cheapStampInterface(client), true);
   await spawned;
   return {
     rnsA,
