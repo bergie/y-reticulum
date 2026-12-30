@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-31
+
 ### Fixed
 
 - Stuck-unsynced room after a replacement conn (the stuck-orange header): `readMessage` gated its `onSynced` callback on the room-level one-shot, matching y-webrtc — so when the room already counted as synced (a duplicate conn from the dial race still held it green, before the dedup reaped it), a replacement conn's only syncStep2 arrived to a suppressed callback. That conn's `peer.synced` stayed false, and once the duplicate dropped, the room-level recompute (`_checkSynced` requires every live conn synced) flipped the room to unsynced and it could never recover — the y-sync handshake was done, no second syncStep2 was coming. The callback now fires per conn on every syncStep2 (the peer's handshake completed); the room-level recompute stays the caller's job, and `_checkSynced` still emits only on change, so the extra fires change nothing observable
