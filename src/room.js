@@ -48,6 +48,16 @@ const RECONNECT_PATH_REQUEST_DELAY_MS = 1500;
  */
 const EARLY_ANNOUNCE_DELAYS_MS = [1_000, 4_000, 10_000];
 
+/**
+ * How long a dial waits for a path to materialize after requesting one,
+ * before giving up (the dial paths' stage 2). Without a path the
+ * LINKREQUEST degrades to the default-interface leaf broadcast, which
+ * relays drop for unknown destinations — so an unreachable peer must be
+ * reported false after this wait, not hung on until the link establishment
+ * timeout.
+ */
+const DIAL_PATH_WAIT_MS = 10_000;
+
 /** Constant-time-ish equality for two equal-length byte arrays. */
 function bytesEqual(/** @type {Uint8Array} */ a, /** @type {Uint8Array} */ b) {
   if (a.length !== b.length) return false;
@@ -629,17 +639,7 @@ export class Room {
       // Stage 2 — path: a LINKREQUEST needs a path to route. Request one
       // from the network and wait briefly; the relay answers from its path
       // table when the peer has announced recently.
-      if (!this.rns.transport.hasPath?.(remoteHashBytes)) {
-        await this.rns.transport.requestPath?.(remoteHashBytes).catch(() => {});
-        const pathDeadline = Date.now() + 10_000;
-        while (
-          !this.rns.transport.hasPath?.(remoteHashBytes) &&
-          Date.now() < pathDeadline
-        ) {
-          await new Promise((resolve) => setTimeout(resolve, 250));
-        }
-        if (!this.rns.transport.hasPath?.(remoteHashBytes)) return false;
-      }
+      if (!(await this._awaitPath(remoteHashBytes))) return false;
       // Stage 3 — link: with a real identity, a fully formed OUT
       // destination; without one, `Destination.recalled` hydrates the
       // identity from the transport's cache (or solicits it, with the same
@@ -672,6 +672,32 @@ export class Room {
   }
 
   /**
+   * Dial stage 2 (shared by dialHash and dial): a LINKREQUEST needs a path
+   * to route. When no path is known, request one from the network and wait
+   * briefly; the relay answers from its path table when the peer has
+   * announced recently. Skipping this stage sends the LINKREQUEST out as a
+   * default-interface broadcast that multi-hop relays drop (no forwarding
+   * without a path table entry), leaving the attempt to hang until the
+   * link establishment timeout instead of failing fast.
+   *
+   * @param {Uint8Array} remoteDestHash Bytes of the peer's room destination
+   *   hash.
+   * @returns {Promise<boolean>} Whether a path is known when the wait ends.
+   */
+  async _awaitPath(remoteDestHash) {
+    if (this.rns.transport.hasPath?.(remoteDestHash)) return true;
+    await this.rns.transport.requestPath?.(remoteDestHash).catch(() => {});
+    const pathDeadline = Date.now() + DIAL_PATH_WAIT_MS;
+    while (
+      !this.rns.transport.hasPath?.(remoteDestHash) &&
+      Date.now() < pathDeadline
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    return Boolean(this.rns.transport.hasPath?.(remoteDestHash));
+  }
+
+  /**
    * Dials a peer's room destination directly from a known identity (work
    * document #34): for peers whose identity the application learned
    * through its own channels.
@@ -697,14 +723,29 @@ export class Room {
     );
     if (existing || this.pendingInitiates.has(remoteHex)) return true;
     this.pendingInitiates.add(remoteHex);
-    const initiatorIdentityHash = toHex(
-      await Identity.truncatedHash(remoteIdentity.publicKey),
-    );
-    return await this._establishOutgoingLink(
-      remoteHex,
-      out,
-      initiatorIdentityHash,
-    );
+    try {
+      // Path stage (shared with dialHash): without a known path the
+      // LINKREQUEST would ride the default-interface leaf broadcast, which
+      // relays drop for unknown destinations. Request a path and wait for
+      // one to materialize; give up cleanly when it does not.
+      if (
+        !(await this._awaitPath(
+          /** @type {Uint8Array} */ (out.destinationHash),
+        ))
+      ) {
+        return false;
+      }
+      const initiatorIdentityHash = toHex(
+        await Identity.truncatedHash(remoteIdentity.publicKey),
+      );
+      return await this._establishOutgoingLink(
+        remoteHex,
+        out,
+        initiatorIdentityHash,
+      );
+    } finally {
+      this.pendingInitiates.delete(remoteHex);
+    }
   }
 
   /**
@@ -718,10 +759,19 @@ export class Room {
     if (this.peerConns.size >= this.maxConns) return;
     if (this.inFlightHandshakes >= this.maxInFlightHandshakes) return;
     this.inFlightHandshakes += 1;
-    const packet = /** @type {any} */ (event).detail.packet;
+    const detail = /** @type {any} */ (event).detail;
+    const packet = detail.packet;
     let link = /** @type {import("@reticulum/core").Link|null} */ (null);
     try {
-      link = await this.dest.acceptLink(packet);
+      // The receiving interface is the link's return path: the responder's
+      // LRPROOF rides it (Link.attachedInterface), so it must be captured
+      // here and handed to acceptLink — dropping it leaves the proof to the
+      // default interface, which is wrong on any multi-interface node and
+      // loses the per-client return path behind an interface aggregator.
+      link = await this.dest.acceptLink(
+        packet,
+        detail.receivingInterface ?? null,
+      );
       // 0.10.0: an invalid / rejected LINKREQUEST resolves to null instead
       // of throwing (the handshake failure is logged by @reticulum/core)
       if (!link) return;

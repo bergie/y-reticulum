@@ -128,6 +128,36 @@ test("dialHash to an unreachable peer reports false without wedging", {
   await close();
 });
 
+test("dialPeer to an unreachable peer reports false without wedging", {
+  timeout: 35_000,
+}, async () => {
+  const { rnsA, close } = await makeLoopback();
+  const provider = new ReticulumProvider(ROOM, new Y.Doc(), {
+    reticulum: rnsA,
+    identity: await Identity.generate(),
+  });
+  await provider.connect();
+
+  // Nobody announces for this identity: the dial's path stage requests a
+  // path and runs out (~10 s), and the dial must give up cleanly — not
+  // broadcast a LINKREQUEST that relays would drop, hanging until the link
+  // establishment timeout.
+  const started = Date.now();
+  const dialed = await provider.dialPeer(await Identity.generate());
+  assert.equal(dialed, false);
+  assert.ok(
+    Date.now() - started < 20_000,
+    "the dial fails fast after the path wait, not at the link establishment timeout",
+  );
+
+  // @ts-expect-error -- white-box: the failed attempt must not wedge the
+  // initiate de-bounce (which would also block announce-driven connects)
+  assert.equal(provider.room.pendingInitiates.size, 0);
+
+  await provider.destroy().catch(() => {});
+  await close();
+});
+
 test("dialHash falls back to Destination.recalled when stage 1 misses", {
   timeout: 15_000,
 }, async () => {
