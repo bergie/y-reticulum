@@ -31,16 +31,21 @@ export const messageQueryAwareness = 3;
  *
  * Mirrors y-webrtc's `readMessage`: a `syncStep1` requests our state and so
  * produces a `syncStep2` reply; a `syncStep2` delivers the peer's state and
- * marks the room synced (once, via `onSynced`); `queryAwareness` produces an
- * awareness reply.
+ * marks the peer synced (via `onSynced`, per conn); `queryAwareness` produces
+ * an awareness reply.
  *
  * @param {import("yjs").Doc} doc
  * @param {awarenessProtocol.Awareness} awareness
  * @param {Uint8Array} buf
  * @param {any} origin - transactionOrigin for any updates this applies.
- * @param {boolean} roomSynced - whether the room is already synced (gates the
- *   one-shot `onSynced` callback, matching y-webrtc).
- * @param {() => void} onSynced - invoked once when a syncStep2 first arrives.
+ * @param {boolean} _roomSynced - whether the room is already synced. Unused by
+ *   the sync half (kept for call compatibility): a syncStep2 completing the
+ *   handshake marks THIS peer synced regardless of room state — gating it on
+ *   the room would eat a replacement conn's only syncStep2 while a duplicate
+ *   conn still held the room synced, and the room would then sit unsynced
+ *   forever once the duplicate dropped.
+ * @param {() => void} onSynced - invoked when a syncStep2 arrives (the peer's
+ *   handshake completed). The room-level recompute is the caller's job.
  * @param {boolean} [canWrite=true] - whether the sending peer may modify the
  *   local Doc. `false` gates the write direction only: the peer's syncStep2 /
  *   update payloads are dropped unread (their state never reaches this Doc),
@@ -53,7 +58,7 @@ export function readMessage(
   awareness,
   buf,
   origin,
-  roomSynced,
+  _roomSynced, // kept for call compatibility; see the JSDoc note
   onSynced,
   canWrite = true,
 ) {
@@ -76,10 +81,7 @@ export function readMessage(
           const stateVector = decoding.readVarUint8Array(decoder);
           syncProtocol.writeSyncStep2(encoder, doc, stateVector);
           sendReply = true;
-        } else if (
-          syncMessageType === syncProtocol.messageYjsSyncStep2 &&
-          !roomSynced
-        ) {
+        } else if (syncMessageType === syncProtocol.messageYjsSyncStep2) {
           onSynced();
         }
         break;
@@ -90,7 +92,7 @@ export function readMessage(
         doc,
         origin,
       );
-      if (syncMessageType === syncProtocol.messageYjsSyncStep2 && !roomSynced) {
+      if (syncMessageType === syncProtocol.messageYjsSyncStep2) {
         onSynced();
       }
       if (syncMessageType === syncProtocol.messageYjsSyncStep1) {

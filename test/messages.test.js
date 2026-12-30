@@ -77,7 +77,11 @@ test("syncStep1 is answered with a syncStep2 carrying our state", () => {
   assert.equal(peer.getMap("m").get("k"), "v");
 });
 
-test("the synced callback is suppressed once the room is synced", () => {
+test("the synced callback fires per peer, even once the room is synced", () => {
+  // The callback marks THIS peer's handshake complete — the room-level
+  // recompute is the caller's job (_checkSynced emits on change only).
+  // Gating it on the room state ate a replacement conn's only syncStep2 and
+  // held the room unsynced forever (the stuck-orange header bug).
   const doc = new Y.Doc();
   doc.getMap("m").set("k", "v");
   const sv = Y.encodeStateVector(new Y.Doc());
@@ -97,7 +101,7 @@ test("the synced callback is suppressed once the room is synced", () => {
       syncedCalls++;
     },
   );
-  assert.equal(syncedCalls, 0);
+  assert.equal(syncedCalls, 1);
 });
 
 test("a sync update message applies to the doc and needs no reply", () => {

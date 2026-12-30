@@ -7,12 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Stuck-unsynced room after a replacement conn (the stuck-orange header): `readMessage` gated its `onSynced` callback on the room-level one-shot, matching y-webrtc — so when the room already counted as synced (a duplicate conn from the dial race still held it green, before the dedup reaped it), a replacement conn's only syncStep2 arrived to a suppressed callback. That conn's `peer.synced` stayed false, and once the duplicate dropped, the room-level recompute (`_checkSynced` requires every live conn synced) flipped the room to unsynced and it could never recover — the y-sync handshake was done, no second syncStep2 was coming. The callback now fires per conn on every syncStep2 (the peer's handshake completed); the room-level recompute stays the caller's job, and `_checkSynced` still emits only on change, so the extra fires change nothing observable
+
 ## [0.7.1] - 2026-12-30
 
 ### Fixed
 
 - Responder-side link return path: when a room accepted an inbound LINKREQUEST, the receiving interface was not handed to `acceptLink`, so the responder's link had no `attachedInterface` — the LRPROOF and all subsequent responder→initiator traffic fell back to the transport's default interface. On a single-interface leaf that is the same interface, so the bug is invisible in the loopback smoketests and direct two-peer setups; on any multi-interface node (and behind an interface aggregator, where each client's return path is its own interface) it sent traffic out the wrong interface and lost the per-client return path. The room now captures `detail.receivingInterface` from the `linkrequest` event and passes it through, matching what `@reticulum/core`'s own WebRTC signaling layer does
 - Identity-based dialing lacked the path stage `dialHash` has: `dial` / `dialPeer` opened the link immediately, so with no known path the LINKREQUEST degraded to the default-interface leaf broadcast — which multi-hop relays drop for unknown destinations — and the attempt hung until the link establishment timeout instead of failing fast. Both dial paths now share a path stage that requests a path and waits up to 10 s for one to materialize, reporting false cleanly when it does not; the failed attempt also can no longer leave the room's initiate de-bounce wedged (the de-bounce cleanup now covers the path wait too)
+
 ## [0.7.0] - 2026-12-29
 
 ### Changed
