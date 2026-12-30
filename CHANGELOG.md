@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-30
+
 ### Fixed
 
 - Responder-side link return path: when a room accepted an inbound LINKREQUEST, the receiving interface was not handed to `acceptLink`, so the responder's link had no `attachedInterface` — the LRPROOF and all subsequent responder→initiator traffic fell back to the transport's default interface. On a single-interface leaf that is the same interface, so the bug is invisible in the loopback smoketests and direct two-peer setups; on any multi-interface node (and behind an interface aggregator, where each client's return path is its own interface) it sent traffic out the wrong interface and lost the per-client return path. The room now captures `detail.receivingInterface` from the `linkrequest` event and passes it through, matching what `@reticulum/core`'s own WebRTC signaling layer does
